@@ -1,0 +1,24 @@
+# sample_metadata.csv — optional file for microSTRESSdb summary & SPI chart
+#
+# Rename this file to  sample_metadata.csv  and fill in your strains.
+# Place it in the same folder as blast2STRESS.py.
+#
+# COLUMNS
+#   sample           — must match the proteome filename WITHOUT extension
+#                      e.g. file "Pseudomonas_sp_SBW25.faa" → sample = Pseudomonas_sp_SBW25
+#   genus            — genus name (for faceting in figures)
+#   isolation_source — free text; keep consistent within a study
+#                      suggested terms: rhizosphere, bulk soil, plant endosphere,
+#                      phyllosphere, freshwater, marine, clinical, unknown
+#
+# Example:
+sample,genus,isolation_source
+Pseudomonas_sp_SBW25,Pseudomonas,rhizosphere
+Pseudomonas_putida_KT2440,Pseudomonas,rhizosphere
+Pseudomonas_fluorescens_Pf0-1,Pseudomonas,bulk soil
+Bacillus_subtilis_168,Bacillus,bulk soil
+Bacillus_velezensis_FZB42,Bacillus,rhizosphere
+Bacillus_amyloliquefaciens_SQR9,Bacillus,rhizosphere
+Azospirillum_brasilense_Sp245,Azospirillum,plant endosphere
+Burkholderia_phytofirmans_PsJN,Burkholderia,plant endosphere
+Sinorhizobium_meliloti_1021,Sinorhizobium,rhizosphere

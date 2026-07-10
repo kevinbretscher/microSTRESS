@@ -1,0 +1,11 @@
+# MicroSTRESS pipeline Python dependencies
+pandas>=2.0
+numpy>=1.24           # numerical operations + required by scipy/plotly
+scipy>=1.11           # statistical functions in report generation
+biopython>=1.81
+requests>=2.31
+beautifulsoup4>=4.12
+lxml>=4.9             # fast HTML/XML parser used by bs4
+openpyxl>=3.1         # Excel read/write for stress tables
+plotly>=5.18          # interactive HTML charts in reports
+toml>=0.10            # config file parsing

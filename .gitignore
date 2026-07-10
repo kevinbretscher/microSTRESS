@@ -1,0 +1,46 @@
+﻿# database (downloaded automatically on first run)
+db/*.fasta
+db/*.phr
+db/*.pin
+db/*.psq
+db/*.pot
+db/*.ptf
+db/*.pto
+db/*.pjs
+db/*.pdb
+db/*.psi
+db/*.pog
+db/*.psd
+db/*.pni
+db/STRESSdb_table.xlsx
+db/stress_genes/
+
+# output
+output/
+
+# python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# environments
+.venv/
+venv/
+env/
+*.conda
+
+# logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# editor
+.vscode/
+.idea/
+tools/ncbi-blast-2.17.0+-x64-win64.tar.gz
