@@ -1942,6 +1942,26 @@ class BlastReportGenerator:
         
         return stats
     
+    @staticmethod
+    def _doi_to_link(value) -> str:
+        """Convert DOI text to clickable doi.org link(s)"""
+        import re
+        text = str(value).strip()
+        if not text or text.lower() == 'nan':
+            return ""
+        links = []
+        for part in re.split(r'[;,\s]+', text):
+            part = part.strip().rstrip('.')
+            if not part:
+                continue
+            if part.lower().startswith(('http://', 'https://')):
+                links.append(f'<a href="{part}" target="_blank" rel="noopener">{part}</a>')
+            elif part.startswith('10.'):
+                links.append(f'<a href="https://doi.org/{part}" target="_blank" rel="noopener">{part}</a>')
+            else:
+                links.append(part)
+        return '; '.join(links)
+
     def _create_data_table(self, df: pd.DataFrame) -> str:
         """Create formatted HTML data table"""
         # Deduplicate to best hit per (qseqid, sseqid) to keep table size manageable
@@ -1963,6 +1983,8 @@ class BlastReportGenerator:
             important_cols.append('Gene Function')
         if 'Product type' in df.columns:
             important_cols.append('Product type')
+        if 'Doi evidence' in df.columns:
+            important_cols.append('Doi evidence')
         
         # Select existing columns
         display_cols = [col for col in important_cols if col in df.columns]
@@ -1980,6 +2002,10 @@ class BlastReportGenerator:
         
         # Replace all NaN values with empty strings
         df_display = df_display.fillna("")
+
+        # Render DOI evidence as clickable links
+        if 'Doi evidence' in df_display.columns:
+            df_display['Doi evidence'] = df_display['Doi evidence'].apply(self._doi_to_link)
         
         # Create HTML table with classes for DataTables
         table_html = df_display.to_html(
@@ -2165,6 +2191,8 @@ class BlastReportGenerator:
                 available_cols.append('Gene Function')
             if 'Product type' in df_merged.columns:
                 available_cols.append('Product type')
+            if 'Doi evidence' in df_merged.columns:
+                available_cols.append('Doi evidence')
             if 'start' in df_merged.columns:
                 available_cols.append('start')
             if 'end' in df_merged.columns:
@@ -4683,6 +4711,18 @@ class BlastReportGenerator:
             Plotly.react('pathwayBitscoreChart', [bsTrace], bsLayout, {{responsive: true, displayModeBar: false}});
         }}
         
+        function doiLinks(text) {{
+            text = String(text).trim();
+            if (!text) return '';
+            return text.split(/[;,\s]+/).map(function(p) {{
+                p = p.replace(/\.+$/, '');
+                if (!p) return '';
+                if (/^https?:\/\//i.test(p)) return '<a href="' + p + '" target="_blank" rel="noopener">' + p + '</a>';
+                if (p.indexOf('10.') === 0) return '<a href="https://doi.org/' + p + '" target="_blank" rel="noopener">' + p + '</a>';
+                return p;
+            }}).filter(function(s) {{ return s; }}).join('; ');
+        }}
+
         function updateDataTable() {{
             // Instead of trying to update rows, rebuild the entire table HTML
             var tableHtml = '<table id="blast-results-table" class="display nowrap compact dataframe"><thead><tr>';
@@ -4705,8 +4745,9 @@ class BlastReportGenerator:
             if (firstRow.hasOwnProperty('bitscore')) columns.push('bitscore');
             if (firstRow.hasOwnProperty('Pathway')) columns.push('Pathway');
             if (firstRow.hasOwnProperty('Stress')) columns.push('Stress');
-            if (firstRow.hasOwnProperty('Gene_Function')) columns.push('Gene Function');
-            if (firstRow.hasOwnProperty('Product')) columns.push('Product type');
+            if (firstRow.hasOwnProperty('Gene Function')) columns.push('Gene Function');
+            if (firstRow.hasOwnProperty('Product type')) columns.push('Product type');
+            if (firstRow.hasOwnProperty('Doi evidence')) columns.push('Doi evidence');
             
             // Create header
             columns.forEach(function(col) {{
@@ -4718,10 +4759,9 @@ class BlastReportGenerator:
             filteredData.forEach(function(row) {{
                 tableHtml += '<tr>';
                 columns.forEach(function(col) {{
-                    var key = col.replace(' ', '_');
-                    if (col === 'Gene Function') key = 'Gene_Function';
-                    if (col === 'Product type') key = 'Product';
-                    var value = row[key] || '';
+                    var value = row[col];
+                    if (value === null || value === undefined) value = '';
+                    if (col === 'Doi evidence') value = doiLinks(value);
                     tableHtml += '<td>' + value + '</td>';
                 }});
                 tableHtml += '</tr>';
