@@ -82,7 +82,7 @@ class BlastReportGenerator:
             'None': '#E8E8E8',
             'Drought': '#D2691E',
             'Salt': '#4169E1',
-            'Nutrient': '#32CD32',
+            'Nutrient limitation': '#32CD32',
             'Cadmium': '#DC143C',
             'Nickel': '#9932CC',
             'Aluminium': '#FF8C00',
@@ -7869,6 +7869,8 @@ def generate_all_reports(merged_dir: str = "output/tables/merged_tables",
             # Apply stress category filter if requested
             if stress_filter:
                 if 'Stress' in df.columns:
+                    df['Stress'] = df['Stress'].replace({'Nutrient': 'Nutrient limitation'})
+                    stress_filter = ['Nutrient limitation' if c == 'Nutrient' else c for c in stress_filter]
                     df = df[df['Stress'].isin(stress_filter)].copy()
                     logger.info(f"  Stress filter {stress_filter}: {len(df)} rows retained")
                 else:

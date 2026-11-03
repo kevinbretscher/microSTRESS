@@ -87,7 +87,7 @@ Reports are fully self-contained HTML files — no server required to view them.
 
 The stress-gene database is downloaded automatically on first run from the Carrión Lab server. It is stored in `db/` and versioned; any change on the server triggers a full re-analysis on the next run.
 
-The database contains experimentally validated plant growth-promoting genes across four stress categories: **Drought**, **Salt**, **Nutrient**, and **Heavy Metal**.
+The database contains experimentally validated plant growth-promoting genes across four stress categories: **Drought**, **Salt**, **Nutrient limitation**, and **Heavy Metal**.
 
 ---
 

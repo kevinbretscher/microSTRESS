@@ -37,6 +37,8 @@ def process_blast_files(tables_dir, metadata_file):
     try:
         df_meta = pd.read_excel(metadata_file, header=1)
         logger.info(f"Loaded {len(df_meta)} metadata entries")
+        if 'Stress' in df_meta.columns:
+            df_meta['Stress'] = df_meta['Stress'].replace({'Nutrient': 'Nutrient limitation'})
         if 'Name' in df_meta.columns:
             df_meta['Name'] = df_meta['Name'].astype(str).str.strip()
         df_meta['Name_stripped'] = df_meta['Name']
@@ -266,7 +268,9 @@ class MicroStressDBAnalyzer:
         import re
         try:
             df = pd.read_excel(self.db_dir / "STRESSdb_table.xlsx", header=1)
-            excluded_ids = set(df[df['Stress'].isin(self.exclude_stress)]['Name'].dropna().tolist())
+            df['Stress'] = df['Stress'].replace({'Nutrient': 'Nutrient limitation'})
+            exclude = ['Nutrient limitation' if c == 'Nutrient' else c for c in self.exclude_stress]
+            excluded_ids = set(df[df['Stress'].isin(exclude)]['Name'].dropna().tolist())
             if not excluded_ids:
                 self.logger.warning(f"No sequences found for excluded categories: {self.exclude_stress}")
                 return
