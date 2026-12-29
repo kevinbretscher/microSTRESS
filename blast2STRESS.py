@@ -18,8 +18,40 @@ from datetime import datetime
 import multiprocessing as mp
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
-from utils.Script_retrive_Sequences import Download_Stress_Table, Check_Already_Downloaded_Sequences, Download_sequences
+from utils.Script_retrive_Sequences import (
+    Download_Stress_Table, Check_Already_Downloaded_Sequences, Download_sequences, get_excel_version
+)
+from utils.config_manager import BlastConfig
 from generate_reports import generate_report
+
+VERSION = "1.0.0"
+
+# E-value limit of the BLAST search itself. The -m presets filter the hits afterwards.
+SEARCH_EVALUE = 10
+
+FILTER_MODES = ('relaxed', 'moderate', 'strict')
+
+
+def normalize_mode(mode):
+    """Accept the former spelling 'moderated' for 'moderate'."""
+    return 'moderate' if mode == 'moderated' else mode
+
+
+def accession_names(accession):
+    """The accession as written and without its version suffix.
+
+    NCBI may add a version to the accession in the stress table
+    (WP_212625438 -> WP_212625438.1).
+    """
+    return {accession, accession.rsplit('.', 1)[0]}
+
+
+def describe_filter(mode):
+    """Human-readable description of the filter set applied by -m."""
+    if mode is None:
+        return f"none (all BLAST hits, evalue <= {SEARCH_EVALUE})"
+    preset = getattr(BlastConfig(), mode)
+    return f"{mode} (pident >= {preset.pident:g}, bitscore >= {preset.bitscore:g}, qcovs >= {preset.qcovs:g})"
 
 
 class MicroStressDBError(Exception):
@@ -126,8 +158,9 @@ def process_blast_files(tables_dir, metadata_file):
 
 class MicroStressDBAnalyzer:
 
-    def __init__(self, input_dir, mode="moderated", threads=1, force_update=False,
+    def __init__(self, input_dir, mode=None, threads=1, force_update=False,
                  domain_validate=False, stress_filter=None, exclude_stress=None):
+        mode = normalize_mode(mode)
         self.input_dir = Path(input_dir)
         self.mode = mode
         self.threads = threads
@@ -135,34 +168,34 @@ class MicroStressDBAnalyzer:
         self.domain_validate = domain_validate
         self.stress_filter = stress_filter
         self.exclude_stress = exclude_stress
+        self.excluded_categories = []  # categories actually removed from the BLAST database
         self.blast_db_name = "microstress"
         self.blast_fasta_name = "microSTRESSdb_named.fasta"
 
         self.db_dir = Path("db")
         self.output_dir = Path("output")
         self.tables_dir = self.output_dir / "tables"
-        self.merged_dir = self.tables_dir / "merged_tables"
+        self.cache_root = self.output_dir / "cache"
         self.reports_dir = self.output_dir / "reports"
         self.gbk_dir = self.output_dir / "gbk"
 
         for d in [self.db_dir, self.output_dir, self.tables_dir,
-                  self.merged_dir, self.reports_dir, self.gbk_dir]:
+                  self.cache_root, self.reports_dir, self.gbk_dir]:
             d.mkdir(parents=True, exist_ok=True)
 
         self._setup_logging()
 
-        self.blast_params = {
-            'relaxed':   {'evalue': 10, 'qcovs': 0},
-            'moderated': {'evalue': 10, 'qcovs': 0},
-            'strict':    {'evalue': 10, 'qcovs': 0},
-        }
+        if mode is not None and mode not in FILTER_MODES:
+            raise MicroStressDBError(f"Invalid mode: {mode}. Must be one of {list(FILTER_MODES)}")
 
-        if mode not in self.blast_params:
-            raise MicroStressDBError(f"Invalid mode: {mode}. Must be one of {list(self.blast_params.keys())}")
-
-        self.logger.info(f"Initialized MicroStressDB | mode: {mode} | threads: {threads}")
+        self.logger.info(f"Initialized MicroStressDB | table filter: {describe_filter(mode)} | threads: {threads}")
         if domain_validate:
             self.logger.info("Domain validation enabled")
+
+    @property
+    def cache_dir(self):
+        """Unfiltered BLAST results, kept separately for each BLAST database."""
+        return self.cache_root / self.blast_db_name
 
     def _setup_logging(self):
         logs_dir = self.output_dir / "logs"
@@ -243,7 +276,10 @@ class MicroStressDBAnalyzer:
             existing_ids = Check_Already_Downloaded_Sequences()
             sequences_updated = False
 
-            if self.force_update or len(existing_ids) < len(stress_table):
+            missing = self._missing_sequences(existing_ids, stress_table)
+            fasta_exists = (self.db_dir / self.blast_fasta_name).exists()
+
+            if self.force_update or db_was_updated or missing or not fasta_exists:
                 self.logger.info("Downloading missing protein sequences...")
                 Download_sequences(existing_ids, stress_table)
                 sequences_updated = True
@@ -261,6 +297,19 @@ class MicroStressDBAnalyzer:
 
         except Exception as e:
             raise MicroStressDBError(f"Database setup failed: {str(e)}")
+
+    @staticmethod
+    def _missing_sequences(existing_ids, stress_table):
+        """Accessions in the stress table that have no downloaded sequence.
+
+        Accessions can occur in several rows, so row counts cannot be compared.
+        """
+        available = {name for i in existing_ids for name in accession_names(i)}
+        has_sequence = ~stress_table['Name'].isin(["No genome available", "?", "unknown"])
+        if 'database' in stress_table.columns:
+            has_sequence &= stress_table['database'] != "?"
+        names = stress_table.loc[has_sequence, 'Name'].dropna().astype(str)
+        return set(names) - available
 
     def _apply_stress_exclusion(self):
         if not self.exclude_stress:
@@ -285,7 +334,7 @@ class MicroStressDBAnalyzer:
                 for line in fin:
                     if line.startswith('>'):
                         acc = line[1:].split()[0]
-                        write = acc not in excluded_ids
+                        write = excluded_ids.isdisjoint(accession_names(acc))
                         if write:
                             kept += 1
                         else:
@@ -295,6 +344,7 @@ class MicroStressDBAnalyzer:
 
             self.blast_fasta_name = filtered_fasta.name
             self.blast_db_name = f"microstress{suffix}"
+            self.excluded_categories = [c for c in exclude if (df['Stress'] == c).any()]
             self.logger.info(
                 f"Stress exclusion ({self.exclude_stress}): {kept} kept, {skipped} excluded -> {self.blast_db_name}"
             )
@@ -349,13 +399,8 @@ class MicroStressDBAnalyzer:
             raise MicroStressDBError(f"BLAST database creation failed: {str(e)}")
 
     def _clear_old_blast_results(self):
-        for f in self.tables_dir.glob("*_blast.tsv"):
-            try:
-                f.unlink()
-            except Exception as e:
-                self.logger.warning(f"Could not remove {f}: {e}")
-        if self.merged_dir.exists():
-            for f in self.merged_dir.glob("*.tsv"):
+        for folder in (self.tables_dir, self.cache_root):
+            for f in folder.rglob("*.tsv"):
                 try:
                     f.unlink()
                 except Exception as e:
@@ -371,16 +416,16 @@ class MicroStressDBAnalyzer:
     def run_blast_analysis(self, fasta_files):
         self.logger.info(f"Starting BLAST analysis with {self.threads} threads...")
         db_path = str(self.db_dir / self.blast_db_name)
-        params = self.blast_params[self.mode]
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
 
         blast_jobs = []
         skipped = 0
         for fasta_file in fasta_files:
-            output_file = self.tables_dir / f"{fasta_file.stem}_blast.tsv"
+            output_file = self.cache_dir / f"{fasta_file.stem}_blast.tsv"
             if output_file.exists():
                 skipped += 1
             else:
-                blast_jobs.append((fasta_file, output_file, db_path, params))
+                blast_jobs.append((fasta_file, output_file, db_path))
 
         if skipped:
             self.logger.info(f"Skipping {skipped} samples with existing BLAST results.")
@@ -401,7 +446,7 @@ class MicroStressDBAnalyzer:
                     self.logger.error(f"BLAST job failed: {str(e)}")
 
     def _run_single_blast(self, job):
-        fasta_file, output_file, db_path, params = job
+        fasta_file, output_file, db_path = job
         try:
             subprocess.run([
                 "blastp",
@@ -409,7 +454,7 @@ class MicroStressDBAnalyzer:
                 "-db", db_path,
                 "-out", str(output_file),
                 "-outfmt", "6 qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore qcovs",
-                "-evalue", str(params['evalue']),
+                "-evalue", str(SEARCH_EVALUE),
                 "-max_target_seqs", "10",
                 "-num_threads", "1"
             ], capture_output=True, text=True, check=True)
@@ -426,13 +471,57 @@ class MicroStressDBAnalyzer:
     def process_results(self):
         self.logger.info("Processing BLAST results...")
         try:
-            if not process_blast_files(self.tables_dir, self.db_dir / "STRESSdb_table.xlsx"):
+            if not process_blast_files(self.cache_dir, self.db_dir / "STRESSdb_table.xlsx"):
                 raise MicroStressDBError("Failed to merge BLAST results with metadata")
             self.logger.info("Merged BLAST results with metadata")
+            self.merged_dir = self.cache_dir / "merged_tables"
             if self.domain_validate:
                 self._apply_domain_validation()
+            self._write_filtered_tables()
         except Exception as e:
             raise MicroStressDBError(f"Result processing failed: {str(e)}")
+
+    def _table_header(self):
+        """Comment lines that record how the output tables were made."""
+        db_version = get_excel_version(self.db_dir / "STRESSdb_table.xlsx")
+        db_version = " ".join(db_version.split()) if db_version else ""
+        db_version = db_version.removeprefix("Version:").strip()
+        if db_version.lower() in ("", "nan", "none"):
+            db_version = "unknown"
+        database = f"microSTRESSdb {db_version}"
+        if self.excluded_categories:
+            database += f"; excluded: {', '.join(self.excluded_categories)}"
+        return (
+            f"# software: blast2STRESS {VERSION}\n"
+            f"# database: {database}\n"
+            f"# filter: {describe_filter(self.mode)}\n"
+        )
+
+    def _write_filtered_tables(self):
+        """Write the output tables from the cached hits, filtered by the selected mode.
+
+        The cache stays unfiltered because the HTML reports have their own filters.
+        """
+        header = self._table_header()
+        preset = getattr(BlastConfig(), self.mode) if self.mode else None
+        self.logger.info(f"Writing tables | filter: {describe_filter(self.mode)}")
+
+        for source_dir, target_dir in [(self.cache_dir, self.tables_dir),
+                                       (self.merged_dir, self.tables_dir / "merged_tables")]:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            for source in sorted(source_dir.glob("*_blast.tsv")):
+                df = pd.read_csv(source, sep='\t', float_precision='round_trip')
+                total = len(df)
+                if preset:
+                    # The HTML report rounds to 1 decimal before filtering, so do the same here
+                    df = df[(df['pident'].round(1) >= preset.pident) &
+                            (df['bitscore'].round(1) >= preset.bitscore) &
+                            (df['qcovs'].round(1) >= preset.qcovs)]
+                target = target_dir / source.name
+                with open(target, 'w', encoding='utf-8', newline='') as fh:
+                    fh.write(header)
+                    df.to_csv(fh, sep='\t', index=False, lineterminator='\n')
+                self.logger.info(f"  {target}: kept {len(df)}/{total} hits")
 
     def _apply_domain_validation(self):
         try:
@@ -561,8 +650,9 @@ examples:
     )
     parser.add_argument('-i', '--input', required=True,
                         help='Directory containing protein FASTA files (.faa / .fasta)')
-    parser.add_argument('-m', '--mode', choices=['relaxed', 'moderated', 'strict'],
-                        default='moderated', help='Analysis stringency (default: moderated)')
+    parser.add_argument('-m', '--mode', type=normalize_mode, choices=FILTER_MODES, default=None,
+                        help='Filter for the TSV tables: ' + '; '.join(describe_filter(m) for m in FILTER_MODES)
+                             + '. Default: no filter. HTML reports always contain all hits.')
     parser.add_argument('-t', '--threads', type=int, default=1,
                         help='BLAST threads (default: 1)')
     parser.add_argument('--force-update', action='store_true',
@@ -573,7 +663,7 @@ examples:
                         help='Comma-separated stress categories to include in reports (default: all)')
     parser.add_argument('--exclude-stress', type=str, default=None,
                         help='Comma-separated stress categories to exclude from the BLAST database')
-    parser.add_argument('--version', action='version', version='blast2STRESS 1.0.0')
+    parser.add_argument('--version', action='version', version=f'blast2STRESS {VERSION}')
 
     args = parser.parse_args()
 

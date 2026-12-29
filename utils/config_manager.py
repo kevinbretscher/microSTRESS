@@ -32,18 +32,22 @@ class DatabaseConfig:
 
 @dataclass
 class BlastMode:
-    """BLAST analysis mode parameters"""
-    evalue: float
-    qcovs: int
+    """Minimum values a BLAST hit needs to pass this filter preset"""
+    pident: float
+    bitscore: float
+    qcovs: float
     max_target_seqs: int = 10
 
 
 @dataclass
 class BlastConfig:
-    """BLAST configuration settings"""
-    relaxed: BlastMode = field(default_factory=lambda: BlastMode(1e-5, 20))
-    moderated: BlastMode = field(default_factory=lambda: BlastMode(1e-20, 40))
-    strict: BlastMode = field(default_factory=lambda: BlastMode(1e-20, 70))
+    """BLAST configuration settings
+
+    The three presets are used by both the -m option and the HTML report buttons.
+    """
+    relaxed: BlastMode = field(default_factory=lambda: BlastMode(pident=30, bitscore=50, qcovs=40))
+    moderate: BlastMode = field(default_factory=lambda: BlastMode(pident=50, bitscore=100, qcovs=60))
+    strict: BlastMode = field(default_factory=lambda: BlastMode(pident=70, bitscore=200, qcovs=80))
     default_threads: int = 1
     blast_output_format: str = "6 qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore qcovs"
 
@@ -205,7 +209,7 @@ class ConfigManager:
             
             # Handle nested mode configurations
             modes = {}
-            for mode in ['relaxed', 'moderated', 'strict']:
+            for mode in ['relaxed', 'moderate', 'strict']:
                 if mode in blast_config:
                     mode_config = blast_config[mode]
                     modes[mode] = BlastMode(**{k: v for k, v in mode_config.items() 
@@ -213,7 +217,7 @@ class ConfigManager:
             
             # Other BLAST settings
             other_blast = {k: v for k, v in blast_config.items() 
-                          if k not in ['relaxed', 'moderated', 'strict'] and hasattr(BlastConfig, k)}
+                          if k not in ['relaxed', 'moderate', 'strict'] and hasattr(BlastConfig, k)}
             
             config.blast = BlastConfig(**modes, **other_blast)
         
@@ -238,7 +242,7 @@ class ConfigManager:
         """Get BLAST parameters for specified mode"""
         mode_map = {
             'relaxed': self.config.blast.relaxed,
-            'moderated': self.config.blast.moderated,
+            'moderate': self.config.blast.moderate,
             'strict': self.config.blast.strict
         }
         
@@ -327,17 +331,20 @@ class ConfigManager:
             },
             'blast': {
                 'relaxed': {
-                    'evalue': self.config.blast.relaxed.evalue,
+                    'pident': self.config.blast.relaxed.pident,
+                    'bitscore': self.config.blast.relaxed.bitscore,
                     'qcovs': self.config.blast.relaxed.qcovs,
                     'max_target_seqs': self.config.blast.relaxed.max_target_seqs
                 },
-                'moderated': {
-                    'evalue': self.config.blast.moderated.evalue,
-                    'qcovs': self.config.blast.moderated.qcovs,
-                    'max_target_seqs': self.config.blast.moderated.max_target_seqs
+                'moderate': {
+                    'pident': self.config.blast.moderate.pident,
+                    'bitscore': self.config.blast.moderate.bitscore,
+                    'qcovs': self.config.blast.moderate.qcovs,
+                    'max_target_seqs': self.config.blast.moderate.max_target_seqs
                 },
                 'strict': {
-                    'evalue': self.config.blast.strict.evalue,
+                    'pident': self.config.blast.strict.pident,
+                    'bitscore': self.config.blast.strict.bitscore,
                     'qcovs': self.config.blast.strict.qcovs,
                     'max_target_seqs': self.config.blast.strict.max_target_seqs
                 },

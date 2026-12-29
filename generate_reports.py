@@ -27,6 +27,8 @@ from datetime import datetime
 from typing import Optional, List, Dict, Any
 from Bio import SeqIO
 
+from utils.config_manager import BlastConfig
+
 
 def _pathway_label(hit):
     """Return a clean pathway-level label for a BLAST hit.
@@ -1806,7 +1808,7 @@ class BlastReportGenerator:
         return plot_html, data_json
     
     def _compute_spi(self, df: pd.DataFrame, df_meta: pd.DataFrame) -> Dict[str, Any]:
-        """Compute SPI aligned with compute_spi_v2.py formula.
+        """Compute the Stress Potential Index (SPI).
 
         SPI = (identity_score + coverage_score + bitscore_score + function_score) / 4 * 100
 
@@ -2221,6 +2223,15 @@ class BlastReportGenerator:
                         _df_j[_fill_col] = _df_j[_fill_col].fillna(_df_j['sseqid'])
             raw_data_json = json.dumps(_df_j.to_dict('records'))
         stress_colors_json = json.dumps(self.stress_colors)
+        # Same presets as the -m option of blast2STRESS.py; 'custom' leaves the sliders free
+        _blast_config = BlastConfig()
+        filter_presets = {'custom': None}
+        for _name in ('relaxed', 'moderate', 'strict'):
+            _preset = getattr(_blast_config, _name)
+            filter_presets[_name] = {
+                'pident': _preset.pident, 'coverage': _preset.qcovs, 'bitscore': _preset.bitscore
+            }
+        filter_presets_json = json.dumps(filter_presets)
         _db_fasta = Path('db/microSTRESSdb_named.fasta')
         db_version = datetime.fromtimestamp(_db_fasta.stat().st_mtime).strftime('%Y-%m-%d') if _db_fasta.exists() else '2025-04-29'
         
@@ -3199,12 +3210,7 @@ class BlastReportGenerator:
         }}
         
         // ── Filter presets ──────────────────────────────────────────────
-        var FILTER_PRESETS = {{
-            relaxed:  {{ pident: 30, coverage: 40, bitscore: 50  }},
-            moderate: {{ pident: 50, coverage: 60, bitscore: 100 }},
-            strict:   {{ pident: 70, coverage: 80, bitscore: 200 }},
-            custom:   null
-        }};
+        var FILTER_PRESETS = {filter_presets_json};
 
         function setPresetActive(name) {{
             ['relaxed','moderate','strict','custom'].forEach(function(p) {{
